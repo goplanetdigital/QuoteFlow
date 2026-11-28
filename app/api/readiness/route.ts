@@ -1,8 +1,13 @@
 import { verifiedDatabase } from "../../../lib/verified-database";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { workerAuthorized } from "../../../lib/delivery-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export async function HEAD(request: NextRequest) {
+  return new NextResponse(null, { status: workerAuthorized(request.headers.get("authorization")) ? 204 : 401, headers: { "Cache-Control": "no-store" } });
+}
 
 export async function GET() {
   const production = process.env.VERCEL_ENV === "production";
