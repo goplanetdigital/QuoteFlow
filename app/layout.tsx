@@ -2,17 +2,17 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://quote-flow-blond.vercel.app"),
+  metadataBase: new URL("https://quoteflow.allsetintl.com"),
   title: "QuoteFlow | RFQ to Quotation PDF & Excel",
   description:
-    "Convert RFQs into ready-to-review quotations using your approved price list. Review matches, then export PDF and Excel. One-time pricing from US$5.",
+    "Convert RFQs into ready-to-review quotations using your approved price list. Review matches, then export PDF and Excel. One-time pricing from US$8.",
   alternates: { canonical: "/" },
   openGraph: {
     type: "website",
     url: "/",
     title: "QuoteFlow | RFQ to Quotation PDF & Excel",
     description:
-      "Upload your RFQ and approved price list, review matches, and export your quotation in PDF and Excel. From US$5.",
+      "Upload your RFQ and approved price list, review matches, and export your quotation in PDF and Excel. From US$8.",
     siteName: "QuoteFlow"
   },
   robots: { index: true, follow: true }
