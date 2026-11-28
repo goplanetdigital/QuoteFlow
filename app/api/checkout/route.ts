@@ -1,5 +1,5 @@
-import { neon } from "@neondatabase/serverless";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { verifiedDatabase } from "../../../lib/verified-database";
+import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { buildQuote, type RfqLine, type CatalogueItem } from "../../../lib/quoteflow";
 
@@ -21,13 +21,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: isProduction ? "Stripe Live checkout is unavailable. The deployed server does not have a valid live Stripe API key. Please contact support; no payment was made." : "Stripe Test checkout is unavailable. Check the environment key.", code: "STRIPE_KEY_CONFIGURATION", reason }, { status: 503 });
   }
   try {
-    const { payload, liveTestToken, growthCampaign } = await request.json();
+    const { payload, growthCampaign } = await request.json();
     // Optional non-identifying campaign tag. Never treat this as proof of a paid referral.
     const campaign = typeof growthCampaign === 'string' && /^[a-z0-9_-]{1,48}$/.test(growthCampaign) ? growthCampaign : null;
-    const configuredToken = process.env.QUOTE_LIVE_TEST_TOKEN?.trim();
-    const liveTest = isProduction && process.env.QUOTE_LIVE_TEST_ENABLED === "true" && typeof liveTestToken === "string" && !!configuredToken &&
-      Buffer.byteLength(liveTestToken) === Buffer.byteLength(configuredToken) &&
-      timingSafeEqual(Buffer.from(liveTestToken), Buffer.from(configuredToken));
+    // Live checkout always uses the standard price tiers.
+    const liveTest = false;
     if (typeof payload !== "string" || payload.length > 2_000_000 || payload.length < 2) {
       return NextResponse.json({ error: "Invalid quotation payload." }, { status: 400 });
     }
@@ -115,7 +113,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Secure quotation storage is temporarily unavailable. No payment was made." }, { status: 503 });
     }
     try {
-      const sql = neon(databaseUrl);
+      const sql = await verifiedDatabase(databaseUrl);
       await sql`INSERT INTO quoteflow_quote_snapshots (fingerprint, payload, expires_at)
         VALUES (${fingerprint}, ${JSON.stringify(payload)}::jsonb, now() + interval '90 days')
         ON CONFLICT (fingerprint) DO UPDATE SET payload = EXCLUDED.payload, expires_at = GREATEST(quoteflow_quote_snapshots.expires_at, now() + interval '90 days')`;

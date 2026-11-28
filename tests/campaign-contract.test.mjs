@@ -13,11 +13,14 @@ test('campaign tag is format constrained and optional', () => {
   assert.match(workspace, /growthCampaign/);
 });
 
-test('checkout retains production price tiers and live test isolation', () => {
+test('checkout retains production price tiers and disables live test discounts', () => {
   for (const amount of ['800', '1800', '3800', '5900']) {
     assert.ok(checkout.includes(amount), 'Missing price '+amount);
   }
-  assert.match(checkout, /QUOTE_LIVE_TEST_ENABLED/);
+  assert.doesNotMatch(checkout, /QUOTE_LIVE_TEST_ENABLED|QUOTE_LIVE_TEST_TOKEN|liveTestToken/);
+  assert.match(checkout, /const liveTest = false;/);
+  assert.match(checkout, /const amount = liveTest \? 100 : amountForItems\(count\);/);
+  assert.match(checkout, /process\.env\.VERCEL_ENV !== "production" && process\.env\.QUOTE_STRIPE_TEST_MODE === "true"/);
   assert.match(checkout, /metadata\[liveTest\]/);
 });
 
