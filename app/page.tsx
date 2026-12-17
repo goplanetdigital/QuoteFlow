@@ -41,6 +41,23 @@ export default function Home() {
           sample exports before uploading your own files.
         </p>
       </section>
+      <section className="mvp-note" aria-labelledby="quotation-formats">
+        <div className="eyebrow">RFQ quotation formats</div>
+        <h2 id="quotation-formats">Prepare quotations for distributors and suppliers</h2>
+        <p>When a customer sends a request for quotation, use your approved catalogue or price list to turn the requested items into a reviewable quote instead of retyping every line.</p>
+        <p style={{ marginTop: 12 }}>
+          <a href="/rfq-to-excel">RFQ to Excel quotation converter</a> — use the editable file to review line items with your sales team.
+        </p>
+        <p style={{ marginTop: 12 }}>
+          <a href="/rfq-to-pdf">RFQ to PDF quotation generator</a> — prepare a customer-facing quotation after checking matches and approved prices.
+        </p>
+        <h2 style={{ marginTop: 24 }}>Frequently asked questions</h2>
+        <h3>Can I use my own catalogue and prices?</h3>
+        <p>Yes. QuoteFlow uses your approved price list; uncertain matches and missing prices require review.</p>
+        <h3 style={{ marginTop: 16 }}>Do I need separate purchases for Excel and PDF?</h3>
+        <p>No. One payment unlocks both quotation exports. You can review the quotation before paying; pricing starts at US$8 for 1–20 RFQ lines.</p>
+        <a className="compact-link primary" href="#workspace" style={{ marginTop: 18 }}>Create your quotation</a>
+      </section>
     </main>
   );
 }
