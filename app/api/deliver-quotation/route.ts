@@ -1,4 +1,5 @@
 import { verifiedDatabase } from "../../../lib/verified-database";
+import { liveCheckoutEvidenceUrl, unreversedLiveCheckout } from "../../../lib/live-charge-policy";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { buildQuote, type CatalogueItem, type RfqLine } from "../../../lib/quoteflow";
@@ -52,8 +53,8 @@ export async function POST(request: NextRequest) {
     if (!key || !db || !(production ? /^(sk|rk)_live_/.test(key) : /^(sk|rk)_test_/.test(key))) {
       return NextResponse.json({ error: "Delivery unavailable" }, { status: 503, headers: noStore });
     }
-    const stripe = await fetch("https://api.stripe.com/v1/checkout/sessions/" + encodeURIComponent(sessionId), {
-      headers: { Authorization: "Bearer " + key }, cache: "no-store"
+    const stripe = await fetch(production ? liveCheckoutEvidenceUrl(sessionId) : "https://api.stripe.com/v1/checkout/sessions/" + encodeURIComponent(sessionId), {
+      headers: { Authorization: "Bearer " + key }, cache: "no-store", signal: AbortSignal.timeout(10000)
     });
     if (!stripe.ok) return NextResponse.json({ error: "Payment not found" }, { status: 403, headers: noStore });
     const session = await stripe.json();
@@ -69,7 +70,8 @@ export async function POST(request: NextRequest) {
         session.currency !== "usd" || session.amount_total !== amount ||
         !Number.isSafeInteger(count) || count < 1 || count > 1000 ||
         typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint) ||
-        session.client_reference_id !== fingerprint) {
+        session.client_reference_id !== fingerprint ||
+        (production && !unreversedLiveCheckout(session, { sessionId, fingerprint, amount, currency: "usd" }))) {
       return NextResponse.json({ error: "Payment not eligible" }, { status: 403, headers: noStore });
     }
     // Issue a 10-minute signed capability only after the same Stripe payment checks.

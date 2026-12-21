@@ -1,4 +1,5 @@
 import { verifiedDatabase } from "../../../lib/verified-database";
+import { liveCheckoutEvidenceUrl, unreversedLiveCheckout } from "../../../lib/live-charge-policy";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -19,8 +20,8 @@ export async function POST(request: NextRequest) {
     if (!key || !db || !(production ? /^(sk|rk)_live_/.test(key) : /^(sk|rk)_test_/.test(key))) {
       return NextResponse.json({ error: "Recovery is temporarily unavailable." }, { status: 503 });
     }
-    const response = await fetch("https://api.stripe.com/v1/checkout/sessions/" + encodeURIComponent(sessionId), {
-      headers: { Authorization: "Bearer " + key }, cache: "no-store"
+    const response = await fetch(production ? liveCheckoutEvidenceUrl(sessionId) : "https://api.stripe.com/v1/checkout/sessions/" + encodeURIComponent(sessionId), {
+      headers: { Authorization: "Bearer " + key }, cache: "no-store", signal: AbortSignal.timeout(10000)
     });
     if (!response.ok) return NextResponse.json({ error: "Payment could not be verified." }, { status: 404 });
     const session = await response.json();
@@ -35,7 +36,8 @@ export async function POST(request: NextRequest) {
     if (session.mode !== "payment" || session.status !== "complete" || session.payment_status !== "paid" ||
         session.currency !== "usd" || !Number.isSafeInteger(count) || count < 1 || count > 1000 ||
         session.amount_total !== amount || typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint) ||
-        session.client_reference_id !== fingerprint) {
+        session.client_reference_id !== fingerprint ||
+        (production && !unreversedLiveCheckout(session, { sessionId, fingerprint, amount, currency: "usd" }))) {
       return NextResponse.json({ error: "Payment not eligible for recovery." }, { status: 403 });
     }
     const sql = await verifiedDatabase(db);

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { liveCheckoutEvidenceUrl, unreversedLiveCheckout } from "../../../lib/live-charge-policy";
 
 export const runtime = "nodejs";
 
@@ -14,8 +15,8 @@ export async function POST(request: NextRequest) {
         typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint)) {
       return NextResponse.json({ paid: false }, { status: 400 });
     }
-    const response = await fetch("https://api.stripe.com/v1/checkout/sessions/" + encodeURIComponent(sessionId), {
-      headers: { Authorization: "Bearer " + key }, cache: "no-store"
+    const response = await fetch(isProduction ? liveCheckoutEvidenceUrl(sessionId) : "https://api.stripe.com/v1/checkout/sessions/" + encodeURIComponent(sessionId), {
+      headers: { Authorization: "Bearer " + key }, cache: "no-store", signal: AbortSignal.timeout(10000)
     });
     if (!response.ok) return NextResponse.json({ paid: false }, { status: 502 });
     const session = await response.json();
@@ -31,7 +32,8 @@ export async function POST(request: NextRequest) {
             ? (Number(session.metadata.itemCount) <= 20 ? 500 : Number(session.metadata.itemCount) <= 100 ? 1500 : Number(session.metadata.itemCount) <= 300 ? 2900 : 4900)
             : (Number(session.metadata.itemCount) <= 20 ? 800 : Number(session.metadata.itemCount) <= 100 ? 1800 : Number(session.metadata.itemCount) <= 300 ? 3800 : 5900))
         : 100) &&
-      session.client_reference_id === fingerprint;
+      session.client_reference_id === fingerprint &&
+      (!isProduction || unreversedLiveCheckout(session, { sessionId, fingerprint, amount: session.amount_total, currency: "usd" }));
     return NextResponse.json({ paid });
   } catch {
     return NextResponse.json({ paid: false }, { status: 400 });
