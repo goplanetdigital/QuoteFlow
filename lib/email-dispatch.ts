@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { claimDelivery, isolatedOutbox, markFailed, markSent, quarantineExpiredLeases } from "./isolated-email-outbox";
 import { outboxEnabled, payloadHash, recipientAllowed, workerAuthorized, type MailPayload } from "./delivery-policy";
+import { liveCheckoutEvidenceUrl, unreversedLiveCheckout } from "./live-charge-policy";
 const noStore = { "Cache-Control": "no-store" };
 export async function dispatchRequest(request: NextRequest) {
   if (!workerAuthorized(request.headers.get("authorization"))) return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: noStore });
@@ -61,6 +62,39 @@ export async function dispatchRequest(request: NextRequest) {
   if (payloadHash(job.payload) !== job.payload_hash || job.payload.to?.[0] !== job.recipient_email || !recipientAllowed(job.recipient_email)) {
     await markFailed(Number(job.id), job.lease_token, 409, Number(job.attempts), new Date(job.first_attempt_at));
     return NextResponse.json({ error: "Claimed payload identity mismatch" }, { status: 409 });
+  }
+  // Re-read live provider evidence immediately before the existing send. No real action
+  // follows absent or reversed evidence, and ambiguous provider errors take bounded retry.
+  if (process.env.VERCEL_ENV === "production") {
+    let verdict: "approved" | "hold" | "unavailable" = "unavailable";
+    try {
+      const orders = await sql`SELECT stripe_session_id,stripe_payment_intent_id,fingerprint,amount_total,currency,payment_status
+        FROM quoteflow_orders WHERE stripe_session_id=${job.stripe_session_id}`;
+      const order = orders[0];
+      const key = process.env.STRIPE_SECRET_KEY?.trim();
+      if (orders.length !== 1 || order.payment_status !== "paid" ||
+          typeof order.stripe_payment_intent_id !== "string" ||
+          !/^pi_[a-zA-Z0-9]+$/.test(order.stripe_payment_intent_id) ||
+          order.stripe_session_id !== job.stripe_session_id) {
+        verdict = "hold";
+      } else if (key && /^(sk|rk)_live_/.test(key)) {
+        const response = await fetch(liveCheckoutEvidenceUrl(order.stripe_session_id), {
+          headers: { Authorization: "Bearer " + key }, cache: "no-store", signal: AbortSignal.timeout(10000)
+        });
+        if (response.ok) verdict = unreversedLiveCheckout(await response.json(), {
+          sessionId: order.stripe_session_id, paymentIntentId: order.stripe_payment_intent_id,
+          fingerprint: order.fingerprint, amount: Number(order.amount_total), currency: order.currency
+        }) ? "approved" : "hold";
+      }
+    } catch { /* Fail closed; never log a credential or the provider payload. */ }
+    if (verdict !== "approved") {
+      // 409 without the provider concurrency marker is a terminal manual-review hold.
+      // 502 is retryable only within the already existing bounded lease policy.
+      await markFailed(Number(job.id), job.lease_token, verdict === "hold" ? 409 : 502,
+        Number(job.attempts), new Date(job.first_attempt_at));
+      return NextResponse.json({ error: "Live payment evidence unavailable or reversed; delivery held", id: job.id },
+        { status: verdict === "hold" ? 409 : 503, headers: noStore });
+    }
   }
   let status: number | null = null;
   let providerError: string | undefined;
